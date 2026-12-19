@@ -15,20 +15,20 @@ import torch
 from torch import Tensor
 
 from coolchic.io.format.yuv import DictTensorYUV
+from coolchic.training.metrics.circ_wass import circular_wasserstein_fn
 from coolchic.training.metrics.mse import dist_to_db, mse_fn
-from coolchic.training.metrics.ssim import ssim_fn
-from coolchic.training.metrics.wasserstein import SphericalMode, wasserstein_fn
-from coolchic.training.metrics.ws_mse import precompute_erp_weights, ws_mse_fn
+from coolchic.training.metrics.polar_sigma_wass import polar_sigma_wasserstein_fn
+from coolchic.training.metrics.wasserstein import wasserstein_fn
+from coolchic.training.metrics.ws_wasserstein import spherical_wasserstein_fn
 
 DISTORTION_METRIC = Literal[
     "mse",
     "wasserstein",
-    "ws_wasserstein",
-    "ws_wasserstein_sigma",
-    "ws_wasserstein_cos",
-    "ws_mse",
-    "ssim",
-    "ws_ssim",
+    "spherical_wass",
+    "circular_wass",
+    "polar_sigma_wass",
+    "spherical_circular_wasserstein",
+    "sph_circ_polar_sigma_wass",
 ]
 
 
@@ -77,21 +77,7 @@ class LossFunctionOutput:
     def __post_init__(self):
         # Compute some dB values from distortion
         if self.detailed_dist is not None:
-            try:
-                self.detailed_dist_db["psnr_db"] = dist_to_db(self.detailed_dist["mse"])
-            except KeyError:
-                if "ws_mse" in self.detailed_dist:
-                    self.detailed_dist_db["psnr_db"] = dist_to_db(
-                        self.detailed_dist["ws_mse"]
-                    )
-                elif "ssim" in self.detailed_dist:
-                    self.detailed_dist_db["psnr_db"] = dist_to_db(
-                        self.detailed_dist["ssim"]
-                    )
-                else:
-                    self.detailed_dist_db["psnr_db"] = dist_to_db(
-                        self.detailed_dist["ws_ssim"]
-                    )
+            self.detailed_dist_db["psnr_db"] = dist_to_db(self.detailed_dist["mse"])
             if "wasserstein" in self.detailed_dist:
                 self.detailed_dist_db["wd_db"] = dist_to_db(
                     self.detailed_dist["wasserstein"]
@@ -150,7 +136,7 @@ def _compute_mse(x: Tensor | DictTensorYUV, y: Tensor | DictTensorYUV) -> Tensor
 def _compute_wasserstein(
     decoded_img: Tensor | DictTensorYUV,
     target_img: Tensor | DictTensorYUV,
-    mode: SphericalMode = SphericalMode.NONE,
+    wd_fn=wasserstein_fn,
 ) -> Tensor:
     """Compute the Wasserstein distance between two images. Both images can
     either be a single tensor, or a dictionary of tensors with one for each
@@ -162,8 +148,6 @@ def _compute_wasserstein(
     Args:
         x (Union[Tensor, DictTensorYUV]): One of the two inputs
         y (Union[Tensor, DictTensorYUV]): The other input
-        mode (SphericalMode): Which spherical (ERP) mechanisms to enable in the
-            Wasserstein distortion. Defaults to ``SphericalMode.NONE``.
 
     Returns:
         Tensor: One element tensor containing the WD of x and y.
@@ -171,7 +155,7 @@ def _compute_wasserstein(
     flag_420 = not (isinstance(decoded_img, Tensor))
 
     if not flag_420:
-        wd = wasserstein_fn(decoded_img, target_img, mode=mode)
+        wd = wd_fn(decoded_img, target_img)
     else:
         # Total number of pixels for all channels
         total_pixels_yuv = 0.0
@@ -182,72 +166,10 @@ def _compute_wasserstein(
             decoded_img.items(), target_img.items()
         ):
             n_pixels_channel = decoded_channel.numel()
-            wd = (
-                wd
-                + wasserstein_fn(decoded_channel, target_channel, mode=mode)
-                * n_pixels_channel
-            )
+            wd = wd + wd_fn(decoded_channel, target_channel) * n_pixels_channel
             total_pixels_yuv += n_pixels_channel
         wd = wd / total_pixels_yuv
     return wd
-
-
-def _compute_ws_mse(x: Tensor | DictTensorYUV, y: Tensor | DictTensorYUV) -> Tensor:
-
-    flag_420 = not (isinstance(x, Tensor))
-    _weights = precompute_erp_weights(x.shape[2])
-    if not flag_420:
-        return ws_mse_fn(x, y, _weights)
-    else:
-        # Total number of pixels for all channels
-        total_pixels_yuv = 0.0
-
-        # MSE weighted by the number of pixels in each channels
-        mse = torch.zeros((1), device=x.get("y").device)
-        for (_, x_channel), (_, y_channel) in zip(x.items(), y.items()):
-            n_pixels_channel = x_channel.numel()
-            mse = mse + ws_mse_fn(x_channel, y_channel, _weights) * n_pixels_channel
-            total_pixels_yuv += n_pixels_channel
-        mse = mse / total_pixels_yuv
-        return mse
-
-
-def _compute_ssim(x: Tensor | DictTensorYUV, y: Tensor | DictTensorYUV) -> Tensor:
-    flag_420 = not (isinstance(x, Tensor))
-
-    if not flag_420:
-        ssim = ssim_fn(x, y)
-    else:
-        total_pixels_yuv = 0.0
-        ssim = torch.zeros((1), device=x.get("y").device)
-        for (_, x_channel), (_, y_channel) in zip(x.items(), y.items()):
-            n_pixels_channel = x_channel.numel()
-            ssim = ssim + ssim_fn(x_channel, y_channel) * n_pixels_channel
-            total_pixels_yuv += n_pixels_channel
-        ssim = ssim / total_pixels_yuv
-
-    return 1.0 - ssim
-
-
-def _compute_ws_ssim(x: Tensor | DictTensorYUV, y: Tensor | DictTensorYUV) -> Tensor:
-    flag_420 = not (isinstance(x, Tensor))
-    _weights = precompute_erp_weights(x.shape[2])
-
-    if not flag_420:
-        ssim = ssim_fn(x, y, weight_map=_weights)
-    else:
-        total_pixels_yuv = 0.0
-        ssim = torch.zeros((1), device=x.get("y").device)
-        for (_, x_channel), (_, y_channel) in zip(x.items(), y.items()):
-            n_pixels_channel = x_channel.numel()
-            ssim = (
-                ssim
-                + ssim_fn(x_channel, y_channel, weight_map=_weights) * n_pixels_channel
-            )
-            total_pixels_yuv += n_pixels_channel
-        ssim = ssim / total_pixels_yuv
-
-    return 1.0 - ssim
 
 
 def loss_function(
@@ -320,27 +242,27 @@ def loss_function(
         if dist_name == "mse":
             cur_dist = _compute_mse(decoded_image, target_image)
         elif dist_name == "wasserstein":
+            cur_dist = _compute_wasserstein(decoded_image, target_image)
+        elif dist_name == "spherical_wass":
             cur_dist = _compute_wasserstein(
-                decoded_image, target_image, mode=SphericalMode.NONE
+                decoded_image, target_image, spherical_wasserstein_fn
             )
-        elif dist_name == "ws_wasserstein":
+        elif dist_name == "circular_wass":
             cur_dist = _compute_wasserstein(
-                decoded_image, target_image, mode=SphericalMode.BOTH
+                decoded_image, target_image, circular_wasserstein_fn
             )
-        elif dist_name == "ws_wasserstein_sigma":
+        elif dist_name == "spherical_circular_wasserstein":
             cur_dist = _compute_wasserstein(
-                decoded_image, target_image, mode=SphericalMode.SIGMA
+                decoded_image, target_image, spherical_circular_wasserstein_fn
             )
-        elif dist_name == "ws_wasserstein_cos":
+        elif dist_name == "polar_sigma_wass":
             cur_dist = _compute_wasserstein(
-                decoded_image, target_image, mode=SphericalMode.COSWEIGHT
+                decoded_image, target_image, polar_sigma_wasserstein_fn
             )
-        elif dist_name == "ws_mse":
-            cur_dist = _compute_ws_mse(decoded_image, target_image)
-        elif dist_name == "ssim":
-            cur_dist = _compute_ssim(decoded_image, target_image)
-        elif dist_name == "ws_ssim":
-            cur_dist = _compute_ws_ssim(decoded_image, target_image)
+        elif dist_name == "sph_circ_polar_sigma_wass":
+            cur_dist = _compute_wasserstein(
+                decoded_image, target_image, sph_circ_polar_sigma_wasserstein_fn
+            )
         else:
             raise ValueError(
                 f"Unsupported distortion metrics. Found {dist_name}, available "

@@ -167,13 +167,8 @@ def get_coolchic_param_from_args(
         output_feature_ifce = 0
 
     # Common randomness only for the residue if we want to optimize
-    # the wasserstein distance (constant-sigma or spherical variant).
-    if coolchic_enc_name == "residue" and args.tune in (
-        "wasserstein",
-        "ws_wasserstein",
-        "ws_wasserstein_sigma",
-        "ws_wasserstein_cos",
-    ):
+    # the wasserstein distance.
+    if coolchic_enc_name == "residue" and args.tune != "mse":
         flag_common_randomness = True
     else:
         flag_common_randomness = False
@@ -365,41 +360,52 @@ def get_preset_from_args(args: argparse.Namespace) -> dict[str, Any]:
         # "Perceptually optimised Cool-chic for CLIC 2025", Philippe et al.
         dist_weight = {"mse": 0.2, "wasserstein": 0.8 / 200}
 
-    elif args.tune == "ws_wasserstein":
+    elif args.tune == "spherical_wass":
         if args.input.endswith(".yuv"):
             raise argparse.ArgumentTypeError(
-                "--tune=ws_wasserstein can not be used with YUV files. Use --tune=mse"
+                "--tune=spherical_wass can not be used with YUV files. Use --tune=mse"
             )
 
-        dist_weight = {"mse": 0.2, "ws_wasserstein": 0.8 / 200}
+        # Value determined empirically, see
+        # "Perceptually optimised Cool-chic for CLIC 2025", Philippe et al.
+        dist_weight = {"mse": 0.2, "spherical_wass": 0.8 / 200}
 
-    elif args.tune == "ws_wasserstein_sigma":
+    elif args.tune == "circular_wass":
         if args.input.endswith(".yuv"):
             raise argparse.ArgumentTypeError(
-                "--tune=ws_wasserstein_sigma can not be used with YUV files. Use --tune=mse"
+                "--tune=circular_wass can not be used with YUV files. Use --tune=mse"
             )
-        dist_weight = {"mse": 0.2, "ws_wasserstein_sigma": 0.8 / 200}
 
-    elif args.tune == "ws_wasserstein_cos":
+        # Value determined empirically, see
+        # "Perceptually optimised Cool-chic for CLIC 2025", Philippe et al.
+        dist_weight = {"mse": 0.2, "circular_wass": 0.8 / 200}
+    elif args.tune == "polar_sigma_wass":
         if args.input.endswith(".yuv"):
             raise argparse.ArgumentTypeError(
-                "--tune=ws_wasserstein_cos can not be used with YUV files. Use --tune=mse"
+                "--tune=polar_sigma_wass can not be used with YUV files. Use --tune=mse"
             )
-        dist_weight = {"mse": 0.2, "ws_wasserstein_cos": 0.8 / 200}
 
-    elif args.tune == "ws_mse":
-        dist_weight = {"ws_mse": 1.0}
+        # Value determined empirically, see
+        # "Perceptually optimised Cool-chic for CLIC 2025", Philippe et al.
+        dist_weight = {"mse": 0.2, "polar_sigma_wass": 0.8 / 200}
+    elif args.tune == "spherical_circular_wasserstein":
+        if args.input.endswith(".yuv"):
+            raise argparse.ArgumentTypeError(
+                "--tune=spherical_circular_wasserstein can not be used with YUV files. Use --tune=mse"
+            )
 
-    elif args.tune == "ssim":
-        dist_weight = {"ssim": 1.0}
+        # Value determined empirically, see
+        # "Perceptually optimised Cool-chic for CLIC 2025", Philippe et al.
+        dist_weight = {"mse": 0.2, "spherical_circular_wasserstein": 0.8 / 200}
+    elif args.tune == "sph_circ_polar_sigma_wass":
+        if args.input.endswith(".yuv"):
+            raise argparse.ArgumentTypeError(
+                "--tune=sph_circ_polar_sigma_wass can not be used with YUV files. Use --tune=mse"
+            )
 
-    elif args.tune == "ws_ssim":
-        K = 8.1e-3
-        dist_weight = {
-            "ws_mse": 0.5,
-            "ws_ssim": 0.5 * K,
-        }
-
+        # Value determined empirically, see
+        # "Perceptually optimised Cool-chic for CLIC 2025", Philippe et al.
+        dist_weight = {"mse": 0.2, "sph_circ_polar_sigma_wass": 0.8 / 200}
     else:
         raise argparse.ArgumentTypeError(f"Unknown --tune. Found {args.tune}")
 
