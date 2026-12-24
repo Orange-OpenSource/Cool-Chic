@@ -19,7 +19,7 @@ class PolarSigmaWass(WassersteinLoss):
         decoded_features: list[Tensor],
         target_features: list[Tensor],
         img_size: tuple[int, int],
-        log2_sigma: int = 0,
+        log2_sigma: int = 3,
         num_levels: int = 5,
     ) -> Tensor:
 
@@ -35,7 +35,7 @@ class PolarSigmaWass(WassersteinLoss):
 
             h, w = fa.size()[-2:]
 
-            lat_w = precompute_erp_weights(h).to(device)
+            lat_w = precompute_erp_weights(h, unit_mean=False).to(device)
 
             ls = self.sigma_pole - (self.sigma_pole - log2_sigma) * lat_w
 

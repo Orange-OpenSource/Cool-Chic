@@ -2,13 +2,14 @@ import torch
 from torch import Tensor
 
 
-def precompute_erp_weights(height, device="cpu", dtype=torch.float32):
-    j = torch.arange(height, device=device, dtype=dtype)
+def precompute_erp_weights(
+    height: int, device: torch.device | str = "cuda", unit_mean: bool = True
+) -> Tensor:
+    j = torch.arange(height, device=device, dtype=torch.float32)
     phi = (j + 0.5 - height / 2.0) * (torch.pi / height)
-
     lat_w = torch.cos(phi)
-
-    lat_w = lat_w / lat_w.mean()
+    if unit_mean:
+        lat_w = lat_w / lat_w.mean()
     return lat_w.view(1, 1, height, 1)
 
 

@@ -6,12 +6,6 @@ from coolchic.training.metrics.wasserstein import WassersteinLoss
 
 
 class CircularWass(WassersteinLoss):
-    def __init__(self):
-        super().__init__()
-        self.lowpass_2d_kernel = torch.outer(
-            torch.tensor([0.1, 0.8, 0.1]), torch.tensor([0.25, 0.5, 0.25])
-        ).view(1, 1, 3, 3)
-
     def lowpass(self, x: Tensor, stride: int) -> Tensor:
         x_padded = F.pad(x, pad=(1, 1, 0, 0), mode="circular")
         x_padded = F.pad(x_padded, pad=(0, 0, 1, 1), mode="replicate")
